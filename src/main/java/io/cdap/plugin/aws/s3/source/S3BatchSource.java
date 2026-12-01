@@ -30,6 +30,7 @@ import io.cdap.cdap.etl.api.StageContext;
 import io.cdap.cdap.etl.api.batch.BatchSource;
 import io.cdap.cdap.etl.api.batch.BatchSourceContext;
 import io.cdap.cdap.etl.api.connector.Connector;
+import io.cdap.plugin.aws.s3.common.S3AProperties;
 import io.cdap.plugin.aws.s3.common.S3ConnectorConfig;
 import io.cdap.plugin.aws.s3.common.S3Constants;
 import io.cdap.plugin.aws.s3.common.S3EmptyInputFormat;
@@ -99,9 +100,11 @@ public class S3BatchSource extends AbstractFileSource<S3BatchSource.S3BatchConfi
     // when context is null, it is configure time, by that time, it will always use s3n
     boolean useS3n = context == null ? true : Boolean.valueOf(context.getArguments().get(S3Constants.USE_S3N));
     Map<String, String> properties = new HashMap<>(config.getFilesystemProperties());
-    if (config.connection.isAccessCredentials()) {
+    boolean isS3a = config.path != null
+      && (config.path.startsWith(S3Path.SCHEME) || (config.path.startsWith(S3Path.OLD_SCHEME) && !useS3n));
+    if (config.connection != null && config.connection.isAccessCredentials()) {
       // use s3a credential if path starts with s3n and there is no runtime argument to keep using s3n path
-      if (config.path.startsWith(S3Path.SCHEME) || (config.path.startsWith(S3Path.OLD_SCHEME) && !useS3n)) {
+      if (isS3a) {
         properties.put(S3Constants.S3A_ACCESS_KEY, config.connection.getAccessID());
         properties.put(S3Constants.S3A_SECRET_KEY, config.connection.getAccessKey());
         if (config.connection.getSessionToken() != null) {
@@ -110,10 +113,14 @@ public class S3BatchSource extends AbstractFileSource<S3BatchSource.S3BatchConfi
         } else {
           properties.put(S3Constants.S3A_CREDENTIAL_PROVIDERS, S3Constants.S3A_SIMPLE_CREDENTIAL_PROVIDERS);
         }
-      } else if (config.path.startsWith("s3n://")) {
+      } else if (config.path != null && config.path.startsWith("s3n://")) {
         properties.put(S3Constants.S3N_ACCESS_KEY, config.connection.getAccessID());
         properties.put(S3Constants.S3N_SECRET_KEY, config.connection.getAccessKey());
       }
+    }
+    if (isS3a) {
+      String region = config.connection == null ? null : config.connection.getRegion();
+      S3AProperties.applyHadoop34CompatProperties(properties, region);
     }
     if (config.shouldCopyHeader()) {
       properties.put(PathTrackingInputFormat.COPY_HEADER, "true");
