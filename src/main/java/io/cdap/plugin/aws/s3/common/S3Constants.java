@@ -25,6 +25,9 @@ public class S3Constants {
   public static final String S3A_SECRET_KEY = "fs.s3a.secret.key";
   public static final String S3A_SESSION_TOKEN = "fs.s3a.session.token";
   public static final String S3A_CREDENTIAL_PROVIDERS = "fs.s3a.aws.credentials.provider";
+  public static final String S3A_CREDENTIAL_PROVIDER_MAPPING = "fs.s3a.aws.credentials.provider.mapping";
+  public static final String S3A_ENDPOINT = "fs.s3a.endpoint";
+  public static final String S3A_ENDPOINT_REGION = "fs.s3a.endpoint.region";
   public static final String S3A_TEMP_CREDENTIAL_PROVIDERS = "org.apache.hadoop.fs.s3a.TemporaryAWSCredentialsProvider";
   public static final String S3A_SIMPLE_CREDENTIAL_PROVIDERS = "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider";
   public static final String S3A_ENCRYPTION = "fs.s3a.server-side-encryption-algorithm";
