@@ -31,6 +31,7 @@ import io.cdap.cdap.etl.api.StageContext;
 import io.cdap.cdap.etl.api.batch.BatchSink;
 import io.cdap.cdap.etl.api.batch.BatchSinkContext;
 import io.cdap.cdap.etl.api.connector.Connector;
+import io.cdap.plugin.aws.s3.common.S3AProperties;
 import io.cdap.plugin.aws.s3.common.S3ConnectorConfig;
 import io.cdap.plugin.aws.s3.common.S3Constants;
 import io.cdap.plugin.aws.s3.common.S3Path;
@@ -92,9 +93,11 @@ public class S3BatchSink extends AbstractFileSink<S3BatchSink.S3BatchSinkConfig>
     // when context is null, it is configure time, by that time, it will always use s3n
     boolean useS3n = context == null ? true : Boolean.valueOf(context.getArguments().get(S3Constants.USE_S3N));
     Map<String, String> properties = new HashMap<>(config.getFilesystemProperties());
+    boolean isS3a = config.path != null
+      && (config.path.startsWith(S3Path.SCHEME) || (config.path.startsWith(S3Path.OLD_SCHEME) && !useS3n));
 
-    if (config.connection.isAccessCredentials()) {
-      if (config.path.startsWith(S3Path.SCHEME) || (config.path.startsWith(S3Path.OLD_SCHEME) && !useS3n)) {
+    if (config.connection != null && config.connection.isAccessCredentials()) {
+      if (isS3a) {
         properties.put(S3Constants.S3A_ACCESS_KEY, config.connection.getAccessID());
         properties.put(S3Constants.S3A_SECRET_KEY, config.connection.getAccessKey());
         if (config.connection.getSessionToken() != null) {
@@ -102,10 +105,15 @@ public class S3BatchSink extends AbstractFileSink<S3BatchSink.S3BatchSinkConfig>
         } else {
           properties.put(S3Constants.S3A_CREDENTIAL_PROVIDERS, S3Constants.S3A_SIMPLE_CREDENTIAL_PROVIDERS);
         }
-      } else if (config.path.startsWith("s3n://")) {
+      } else if (config.path != null && config.path.startsWith("s3n://")) {
         properties.put(S3Constants.S3N_ACCESS_KEY, config.connection.getAccessID());
         properties.put(S3Constants.S3N_SECRET_KEY, config.connection.getAccessKey());
       }
+    }
+
+    if (isS3a) {
+      String region = config.connection == null ? null : config.connection.getRegion();
+      S3AProperties.applyHadoop34CompatProperties(properties, region);
     }
 
     if (config.shouldEnableEncryption()) {
