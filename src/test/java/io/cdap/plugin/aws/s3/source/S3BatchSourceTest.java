@@ -19,10 +19,12 @@ package io.cdap.plugin.aws.s3.source;
 
 import io.cdap.cdap.etl.mock.validation.MockFailureCollector;
 import io.cdap.plugin.aws.s3.common.S3ConnectorConfig;
+import io.cdap.plugin.aws.s3.common.S3Constants;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.lang.reflect.Field;
+import java.util.Map;
 
 /**
  * Test class for S3 Batch Source
@@ -64,5 +66,37 @@ public class S3BatchSourceTest {
     Assert.assertTrue(mockFailureCollector.getValidationFailures().get(0).getMessage()
       .contains("Invalid credentials: The security token included in the request is invalid"));
   }
-  
+
+  @Test
+  public void testGetFileSystemPropertiesAppliesHadoop34CompatForS3a() {
+    S3ConnectorConfig iamConnection = new S3ConnectorConfig(null, null, null, "IAM", null);
+    S3BatchSource.S3BatchConfig config = new S3BatchSource.S3BatchConfig.Builder()
+      .setPath("s3a://my-bucket/input")
+      .setConnection(iamConnection)
+      .setFileSystemProperties(
+        "{\"fs.s3a.endpoint\":\"https://s3.cn-northwest-1.amazonaws.com.cn\","
+          + "\"fs.s3a.aws.credentials.provider\":\"com.amazonaws.auth.DefaultAWSCredentialsProviderChain\"}")
+      .build();
+    Map<String, String> props = new S3BatchSource(config).getFileSystemProperties(null);
+    Assert.assertEquals("cn-northwest-1", props.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertEquals("com.amazonaws.auth.DefaultAWSCredentialsProviderChain",
+                        props.get(S3Constants.S3A_CREDENTIAL_PROVIDERS));
+    Assert.assertEquals(
+      "com.amazonaws.auth.DefaultAWSCredentialsProviderChain="
+        + "software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider",
+      props.get(S3Constants.S3A_CREDENTIAL_PROVIDER_MAPPING));
+  }
+
+  @Test
+  public void testGetFileSystemPropertiesDoesNotApplyS3aCompatForS3n() {
+    S3ConnectorConfig creds = new S3ConnectorConfig("id", "key", null, "Access Credentials", "eu-west-1");
+    S3BatchSource.S3BatchConfig config = new S3BatchSource.S3BatchConfig.Builder()
+      .setPath("s3n://my-bucket/input")
+      .setConnection(creds)
+      .setFileSystemProperties("{\"fs.s3a.endpoint\":\"https://storage.googleapis.com\"}")
+      .build();
+    // context == null keeps s3n scheme
+    Map<String, String> props = new S3BatchSource(config).getFileSystemProperties(null);
+    Assert.assertFalse(props.containsKey(S3Constants.S3A_ENDPOINT_REGION));
+  }
 }
