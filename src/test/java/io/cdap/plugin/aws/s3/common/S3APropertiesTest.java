@@ -43,11 +43,13 @@ public class S3APropertiesTest {
   }
 
   @Test
-  public void testCustomEndpointUsesConnectionRegionWhenProvided() {
+  public void testCustomEndpointIgnoresConnectionRegion() {
     Map<String, String> props = new HashMap<>();
-    props.put(S3Constants.S3A_ENDPOINT, "https://storage.googleapis.com");
-    S3AProperties.applyHadoop34CompatProperties(props, "auto");
-    Assert.assertEquals("auto", props.get(S3Constants.S3A_ENDPOINT_REGION));
+    props.put(S3Constants.S3A_ENDPOINT, "http://minio.local:9000");
+    props.put("fs.s3a.bucket.minio-bkt.endpoint", "http://minio.local:9000");
+    S3AProperties.applyHadoop34CompatProperties(props, "eu-west-1");
+    Assert.assertEquals("us-east-1", props.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertEquals("us-east-1", props.get("fs.s3a.bucket.minio-bkt.endpoint.region"));
   }
 
   @Test
@@ -100,14 +102,14 @@ public class S3APropertiesTest {
   }
 
   @Test
-  public void testCentralEndpointLeavesDefaultUnsetWithoutConnectionRegion() {
+  public void testCentralEndpointLeavesRegionUnset() {
     Map<String, String> props = new HashMap<>();
     props.put(S3Constants.S3A_ENDPOINT, "https://s3.amazonaws.com");
     S3AProperties.applyHadoop34CompatProperties(props, null);
     Assert.assertFalse(props.containsKey(S3Constants.S3A_ENDPOINT_REGION));
 
     S3AProperties.applyHadoop34CompatProperties(props, "eu-west-1");
-    Assert.assertEquals("eu-west-1", props.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertFalse(props.containsKey(S3Constants.S3A_ENDPOINT_REGION));
   }
 
   @Test
@@ -123,6 +125,36 @@ public class S3APropertiesTest {
     Assert.assertEquals("cn-north-1", props.get("fs.s3a.bucket.china-bkt.endpoint.region"));
     Assert.assertEquals("us-east-1", props.get("fs.s3a.bucket.minio-bkt.endpoint.region"));
     Assert.assertEquals("ap-south-1", props.get("fs.s3a.bucket.explicit-bkt.endpoint.region"));
+  }
+
+  @Test
+  public void testPerBucketAwsEndpointSetsRegionWhenGlobalRegionIsSet() {
+    Map<String, String> props = new HashMap<>();
+    props.put(S3Constants.S3A_ENDPOINT_REGION, "us-east-1");
+    props.put("fs.s3a.bucket.eu-bkt.endpoint", "https://s3.eu-west-1.amazonaws.com");
+    props.put("fs.s3a.bucket.vpce-bkt.endpoint", "https://bucket.vpce-12345.s3.ap-southeast-1.vpce.amazonaws.com");
+    props.put("fs.s3a.bucket.minio-bkt.endpoint", "http://minio.local:9000");
+    props.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+    props.put("fs.s3a.bucket.explicit-bkt.endpoint", "https://s3.eu-west-1.amazonaws.com");
+    props.put("fs.s3a.bucket.explicit-bkt.endpoint.region", "ap-south-1");
+
+    S3AProperties.applyHadoop34CompatProperties(props, "eu-central-1");
+
+    Assert.assertEquals("us-east-1", props.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertEquals("eu-west-1", props.get("fs.s3a.bucket.eu-bkt.endpoint.region"));
+    Assert.assertEquals("ap-southeast-1", props.get("fs.s3a.bucket.vpce-bkt.endpoint.region"));
+    // Custom and central endpoints keep using the global region.
+    Assert.assertFalse(props.containsKey("fs.s3a.bucket.minio-bkt.endpoint.region"));
+    Assert.assertFalse(props.containsKey("fs.s3a.bucket.central-bkt.endpoint.region"));
+    Assert.assertEquals("ap-south-1", props.get("fs.s3a.bucket.explicit-bkt.endpoint.region"));
+  }
+
+  @Test
+  public void testExtractHostHandlesIpv6LiteralInManualFallback() {
+    // The space makes java.net.URI reject the endpoint, so the manual host extraction is used.
+    Assert.assertEquals("[::1]", S3AProperties.extractHost("http://[::1]:8080/a b"));
+    Assert.assertEquals("[::1]", S3AProperties.extractHost("http://[::1]/a b"));
+    Assert.assertEquals("minio.local", S3AProperties.extractHost("http://minio.local:9000/a b"));
   }
 
   @Test
@@ -153,6 +185,22 @@ public class S3APropertiesTest {
     Assert.assertTrue(mapping.contains(
       "com.amazonaws.auth.SystemPropertiesCredentialsProvider="
         + "software.amazon.awssdk.auth.credentials.SystemPropertyCredentialsProvider"));
+  }
+
+  @Test
+  public void testPerBucketV1CredentialProviderAddedToMapping() {
+    Map<String, String> props = new HashMap<>();
+    props.put("fs.s3a.bucket.web-bkt.aws.credentials.provider",
+              "com.amazonaws.auth.WebIdentityTokenCredentialsProvider");
+
+    S3AProperties.applyHadoop34CompatProperties(props, null);
+
+    Assert.assertEquals("com.amazonaws.auth.WebIdentityTokenCredentialsProvider",
+                        props.get("fs.s3a.bucket.web-bkt.aws.credentials.provider"));
+    Assert.assertEquals(
+      "com.amazonaws.auth.WebIdentityTokenCredentialsProvider="
+        + "software.amazon.awssdk.auth.credentials.WebIdentityTokenFileCredentialsProvider",
+      props.get(S3Constants.S3A_CREDENTIAL_PROVIDER_MAPPING));
   }
 
   @Test
