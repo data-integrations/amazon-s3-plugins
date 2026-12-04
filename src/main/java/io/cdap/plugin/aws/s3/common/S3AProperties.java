@@ -74,7 +74,7 @@ public final class S3AProperties {
    * <ul>
    *   <li>When {@code fs.s3a.endpoint} is set without {@code fs.s3a.endpoint.region}, resolves the region from
    *       AWS regional/China/GovCloud endpoints (even when written with an {@code https://} scheme) and defaults
-   *       non-AWS S3-compatible endpoints to {@code connectionRegion} or {@code us-east-1} (matching Hadoop 3.3).</li>
+   *       non-AWS S3-compatible endpoints to {@code us-east-1} (matching Hadoop 3.3).</li>
    *   <li>When {@code fs.s3a.endpoint} is unset and {@code connectionRegion} is configured, forwards
    *       {@code connectionRegion} to {@code fs.s3a.endpoint.region}.</li>
    *   <li>When {@code fs.s3a.aws.credentials.provider} references standard AWS SDK v1 classes that Hadoop 3.4
@@ -96,7 +96,7 @@ public final class S3AProperties {
     if (!hasGlobalRegion) {
       String endpoint = trimToNull(properties.get(S3Constants.S3A_ENDPOINT));
       if (endpoint != null) {
-        String resolved = resolveRegionForEndpoint(endpoint, trimmedConnRegion);
+        String resolved = resolveRegionForEndpoint(endpoint);
         if (resolved != null) {
           properties.put(S3Constants.S3A_ENDPOINT_REGION, resolved);
         }
@@ -105,22 +105,22 @@ public final class S3AProperties {
       }
     }
 
-    // Handle per-bucket endpoints (fs.s3a.bucket.<name>.endpoint) when neither bucket nor global region is set.
-    if (!hasGlobalRegion) {
-      List<String> keys = new ArrayList<>(properties.keySet());
-      for (String key : keys) {
-        if (key.startsWith(BUCKET_PREFIX) && key.endsWith(BUCKET_ENDPOINT_SUFFIX)
-          && key.length() > BUCKET_PREFIX.length() + BUCKET_ENDPOINT_SUFFIX.length()) {
-          String bucketRegionKey = key + ".region";
-          if (properties.containsKey(bucketRegionKey) && properties.get(bucketRegionKey) != null) {
-            continue;
-          }
-          String bucketEndpoint = trimToNull(properties.get(key));
-          if (bucketEndpoint != null) {
-            String resolved = resolveRegionForEndpoint(bucketEndpoint, trimmedConnRegion);
-            if (resolved != null) {
-              properties.put(bucketRegionKey, resolved);
-            }
+    // Handle per-bucket endpoints; with a global region set, only AWS endpoints get their own region.
+    List<String> keys = new ArrayList<>(properties.keySet());
+    for (String key : keys) {
+      if (key.startsWith(BUCKET_PREFIX) && key.endsWith(BUCKET_ENDPOINT_SUFFIX)
+        && key.length() > BUCKET_PREFIX.length() + BUCKET_ENDPOINT_SUFFIX.length()) {
+        String bucketRegionKey = key + ".region";
+        if (properties.containsKey(bucketRegionKey) && properties.get(bucketRegionKey) != null) {
+          continue;
+        }
+        String bucketEndpoint = trimToNull(properties.get(key));
+        if (bucketEndpoint != null) {
+          String resolved = hasGlobalRegion
+            ? resolveAwsRegionFromEndpoint(bucketEndpoint)
+            : resolveRegionForEndpoint(bucketEndpoint);
+          if (resolved != null) {
+            properties.put(bucketRegionKey, resolved);
           }
         }
       }
@@ -128,14 +128,15 @@ public final class S3AProperties {
   }
 
   @Nullable
-  static String resolveRegionForEndpoint(String endpoint, @Nullable String connectionRegion) {
+  static String resolveRegionForEndpoint(String endpoint) {
     String host = extractHost(endpoint);
     if (host == null) {
-      return connectionRegion != null ? connectionRegion : DEFAULT_CUSTOM_ENDPOINT_REGION;
+      return DEFAULT_CUSTOM_ENDPOINT_REGION;
     }
 
     if ("s3.amazonaws.com".equals(host) || "s3-external-1.amazonaws.com".equals(host)) {
-      return connectionRegion;
+      // Leave the region unset so the global endpoint keeps cross-region bucket discovery.
+      return null;
     }
 
     Matcher vpceMatcher = AWS_VPCE_REGION_PATTERN.matcher(host);
@@ -148,12 +149,31 @@ public final class S3AProperties {
       return awsMatcher.group(1);
     }
 
-    // Custom / S3-compatible endpoint (GCS XML, MinIO, Ceph, Dell ECS, etc.).
-    return connectionRegion != null ? connectionRegion : DEFAULT_CUSTOM_ENDPOINT_REGION;
+    // Custom / S3-compatible endpoint (GCS XML, MinIO, Ceph, Dell ECS, etc.); always us-east-1, as in Hadoop 3.3.
+    return DEFAULT_CUSTOM_ENDPOINT_REGION;
   }
 
   @Nullable
-  private static String extractHost(String endpoint) {
+  static String resolveAwsRegionFromEndpoint(String endpoint) {
+    String host = extractHost(endpoint);
+    if (host == null) {
+      return null;
+    }
+
+    Matcher vpceMatcher = AWS_VPCE_REGION_PATTERN.matcher(host);
+    if (vpceMatcher.find()) {
+      return vpceMatcher.group(1);
+    }
+
+    Matcher awsMatcher = AWS_REGIONAL_ENDPOINT_PATTERN.matcher(host);
+    if (awsMatcher.matches()) {
+      return awsMatcher.group(1);
+    }
+    return null;
+  }
+
+  @Nullable
+  static String extractHost(String endpoint) {
     String trimmed = endpoint.trim();
     if (trimmed.isEmpty()) {
       return null;
@@ -170,7 +190,10 @@ public final class S3AProperties {
     String withoutScheme = trimmed.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "");
     int slashIdx = withoutScheme.indexOf('/');
     String authority = slashIdx >= 0 ? withoutScheme.substring(0, slashIdx) : withoutScheme;
-    int colonIdx = authority.indexOf(':');
+    int colonIdx = authority.startsWith("[") ? authority.indexOf("]:") : authority.indexOf(':');
+    if (authority.startsWith("[") && colonIdx >= 0) {
+      colonIdx++;
+    }
     String host = colonIdx >= 0 ? authority.substring(0, colonIdx) : authority;
     return host.isEmpty() ? null : host.toLowerCase(Locale.ROOT);
   }
