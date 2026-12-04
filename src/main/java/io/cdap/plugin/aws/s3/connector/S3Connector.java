@@ -45,6 +45,7 @@ import io.cdap.cdap.etl.api.connector.ConnectorSpec;
 import io.cdap.cdap.etl.api.connector.ConnectorSpecRequest;
 import io.cdap.cdap.etl.api.connector.PluginSpec;
 import io.cdap.cdap.etl.api.validation.ValidationException;
+import io.cdap.plugin.aws.s3.common.S3AProperties;
 import io.cdap.plugin.aws.s3.common.S3ConnectorConfig;
 import io.cdap.plugin.aws.s3.common.S3Constants;
 import io.cdap.plugin.aws.s3.common.S3Path;
@@ -126,12 +127,11 @@ public class S3Connector extends AbstractFileConnector<S3ConnectorConfig> {
   @Override
   protected Map<String, String> getFileSystemProperties(String path) {
     Map<String, String> properties = new HashMap<>();
-    if (!config.isAccessCredentials()) {
-      return properties;
+    if (config.isAccessCredentials()) {
+      properties.put(S3Constants.S3A_ACCESS_KEY, config.getAccessID());
+      properties.put(S3Constants.S3A_SECRET_KEY, config.getAccessKey());
     }
-
-    properties.put(S3Constants.S3A_ACCESS_KEY, config.getAccessID());
-    properties.put(S3Constants.S3A_SECRET_KEY, config.getAccessKey());
+    S3AProperties.applyHadoop34CompatProperties(properties, config.getRegion());
     return properties;
   }
 
