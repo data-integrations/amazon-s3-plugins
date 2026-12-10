@@ -182,6 +182,85 @@ public class S3APropertiesTest {
   }
 
   @Test
+  public void testDerivedGlobalRegionIsClearedForCanonicalGlobalAwsBucketOverrides() {
+    Map<String, String> regionalGlobal = new HashMap<>();
+    regionalGlobal.put(S3Constants.S3A_ENDPOINT, "https://s3.eu-west-1.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.bare-central-bkt.endpoint", "s3.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.http-central-bkt.endpoint", "http://s3.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.accel-bkt.endpoint", "https://s3-accelerate.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.accel-ds-bkt.endpoint", "https://s3-accelerate.dualstack.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.explicit-bkt.endpoint", "https://s3.amazonaws.com");
+    regionalGlobal.put("fs.s3a.bucket.explicit-bkt.endpoint.region", "ap-south-1");
+    regionalGlobal.put("fs.s3a.bucket.regional-bkt.endpoint", "https://s3.ap-northeast-1.amazonaws.com");
+
+    S3AProperties.applyHadoop34CompatProperties(regionalGlobal);
+
+    Assert.assertEquals("eu-west-1", regionalGlobal.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertEquals(" ", regionalGlobal.get("fs.s3a.bucket.central-bkt.endpoint.region"));
+    Assert.assertEquals(" ", regionalGlobal.get("fs.s3a.bucket.bare-central-bkt.endpoint.region"));
+    Assert.assertEquals(" ", regionalGlobal.get("fs.s3a.bucket.http-central-bkt.endpoint.region"));
+    Assert.assertFalse(regionalGlobal.containsKey("fs.s3a.bucket.accel-bkt.endpoint.region"));
+    Assert.assertFalse(regionalGlobal.containsKey("fs.s3a.bucket.accel-ds-bkt.endpoint.region"));
+    Assert.assertEquals("ap-south-1", regionalGlobal.get("fs.s3a.bucket.explicit-bkt.endpoint.region"));
+    Assert.assertEquals("ap-northeast-1", regionalGlobal.get("fs.s3a.bucket.regional-bkt.endpoint.region"));
+
+    Map<String, String> customGlobal = new HashMap<>();
+    customGlobal.put(S3Constants.S3A_ENDPOINT, "http://minio.local:9000");
+    customGlobal.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+
+    S3AProperties.applyHadoop34CompatProperties(customGlobal);
+
+    Assert.assertEquals("us-east-1", customGlobal.get(S3Constants.S3A_ENDPOINT_REGION));
+    Assert.assertEquals(" ", customGlobal.get("fs.s3a.bucket.central-bkt.endpoint.region"));
+  }
+
+  @Test
+  public void testDerivedGlobalRegionNotClearedForNonCanonicalOrNonDerivedCases() {
+    Map<String, String> nonCanonical = new HashMap<>();
+    nonCanonical.put(S3Constants.S3A_ENDPOINT, "https://s3.eu-west-1.amazonaws.com");
+    nonCanonical.put("fs.s3a.bucket.slash-bkt.endpoint", "https://s3.amazonaws.com/");
+    nonCanonical.put("fs.s3a.bucket.port-bkt.endpoint", "https://s3.amazonaws.com:443");
+    nonCanonical.put("fs.s3a.bucket.upper-bkt.endpoint", "https://S3.AMAZONAWS.COM");
+    nonCanonical.put("fs.s3a.bucket.path-bkt.endpoint", "https://s3.amazonaws.com/x/s3.amazonaws.com");
+    nonCanonical.put("fs.s3a.bucket.accel-slash-bkt.endpoint", "https://s3-accelerate.amazonaws.com/");
+    nonCanonical.put("fs.s3a.bucket.cn-control-bkt.endpoint", "https://s3control.amazonaws.com.cn");
+    nonCanonical.put("fs.s3a.bucket.subdomain-bkt.endpoint", "https://my-bucket.s3.amazonaws.com");
+    nonCanonical.put("fs.s3a.bucket.accel-subdomain-bkt.endpoint", "https://my-bucket.s3-accelerate.amazonaws.com");
+
+    S3AProperties.applyHadoop34CompatProperties(nonCanonical);
+
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.slash-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.port-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.upper-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.path-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.accel-slash-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.cn-control-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.subdomain-bkt.endpoint.region"));
+    Assert.assertFalse(nonCanonical.containsKey("fs.s3a.bucket.accel-subdomain-bkt.endpoint.region"));
+
+    Map<String, String> noGlobal = new HashMap<>();
+    noGlobal.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+    S3AProperties.applyHadoop34CompatProperties(noGlobal);
+    Assert.assertFalse(noGlobal.containsKey("fs.s3a.bucket.central-bkt.endpoint.region"));
+
+    Map<String, String> centralGlobal = new HashMap<>();
+    centralGlobal.put(S3Constants.S3A_ENDPOINT, "https://s3.amazonaws.com");
+    centralGlobal.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+    S3AProperties.applyHadoop34CompatProperties(centralGlobal);
+    Assert.assertFalse(centralGlobal.containsKey("fs.s3a.bucket.central-bkt.endpoint.region"));
+
+    Map<String, String> explicitGlobal = new HashMap<>();
+    explicitGlobal.put(S3Constants.S3A_ENDPOINT, "https://s3.eu-west-1.amazonaws.com");
+    explicitGlobal.put(S3Constants.S3A_ENDPOINT_REGION, "eu-west-1");
+    explicitGlobal.put("fs.s3a.bucket.central-bkt.endpoint", "https://s3.amazonaws.com");
+    explicitGlobal.put("fs.s3a.bucket.accel-bkt.endpoint", "https://s3-accelerate.amazonaws.com");
+    S3AProperties.applyHadoop34CompatProperties(explicitGlobal);
+    Assert.assertFalse(explicitGlobal.containsKey("fs.s3a.bucket.central-bkt.endpoint.region"));
+    Assert.assertFalse(explicitGlobal.containsKey("fs.s3a.bucket.accel-bkt.endpoint.region"));
+  }
+
+  @Test
   public void testExtractHostHandlesIpv6LiteralInManualFallback() {
     // The space makes java.net.URI reject the endpoint, so the manual host extraction is used.
     Assert.assertEquals("[::1]", S3AProperties.extractHost("http://[::1]:8080/a b"));
