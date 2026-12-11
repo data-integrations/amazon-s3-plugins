@@ -92,12 +92,14 @@ public final class S3AProperties {
     boolean hasGlobalRegion = properties.containsKey(S3Constants.S3A_ENDPOINT_REGION)
       && properties.get(S3Constants.S3A_ENDPOINT_REGION) != null;
 
+    boolean derivedGlobalRegion = false;
     if (!hasGlobalRegion) {
       String endpoint = trimToNull(properties.get(S3Constants.S3A_ENDPOINT));
       if (endpoint != null) {
         String resolved = resolveRegionForEndpoint(endpoint);
         if (resolved != null) {
           properties.put(S3Constants.S3A_ENDPOINT_REGION, resolved);
+          derivedGlobalRegion = true;
         }
       }
     }
@@ -119,6 +121,10 @@ public final class S3AProperties {
             : resolveRegionForEndpoint(bucketEndpoint);
           if (resolved != null) {
             properties.put(bucketRegionKey, resolved);
+          } else if (derivedGlobalRegion && isCanonicalGlobalAwsEndpoint(bucketEndpoint)) {
+            // Use a space rather than "" so Hadoop Configuration XML serialization preserves the override;
+            // S3A reads fs.s3a.endpoint.region with getTrimmed(), reducing it to "".
+            properties.put(bucketRegionKey, " ");
           }
         }
       }
@@ -171,6 +177,14 @@ public final class S3AProperties {
 
     Matcher awsMatcher = AWS_REGIONAL_ENDPOINT_PATTERN.matcher(host);
     return awsMatcher.matches() ? awsMatcher.group(1) : null;
+  }
+
+  private static boolean isCanonicalGlobalAwsEndpoint(String endpoint) {
+    // Only s3.amazonaws.com triggers Hadoop 3.4's central-endpoint default. Exact lowercase matching
+    // is required because DefaultS3ClientFactory checks endsWith("s3.amazonaws.com") case-sensitively.
+    return "s3.amazonaws.com".equals(endpoint)
+      || "https://s3.amazonaws.com".equals(endpoint)
+      || "http://s3.amazonaws.com".equals(endpoint);
   }
 
   @Nullable
