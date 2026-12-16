@@ -56,7 +56,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <cdap.version>6.11.7-SNAPSHOT</cdap.version>
+    <cdap.version>6.12.0-SNAPSHOT</cdap.version>
     <cdap.plugin.version>2.13.0</cdap.plugin.version>
     <data.pipeline.parent>system:cdap-data-pipeline[6.11.2-SNAPSHOT,7.0.0-SNAPSHOT)</data.pipeline.parent>
     <data.stream.parent>system:cdap-data-streams[6.11.2-SNAPSHOT,7.0.0-SNAPSHOT)</data.stream.parent>
